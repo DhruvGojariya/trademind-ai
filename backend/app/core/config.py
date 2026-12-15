@@ -44,7 +44,7 @@ class Settings(BaseSettings):
 
     # Decision & Risk Engine Defaults
     MIN_CONFIDENCE_THRESHOLD: float = 0.56
-    MAX_FEED_DELAY_SECONDS: int = 120
+    MAX_FEED_DELAY_SECONDS: int = 300
     DEFAULT_PAYOUT_RATIO: float = 0.82
     MAX_VOLATILITY_THRESHOLD: float = 0.05
 
