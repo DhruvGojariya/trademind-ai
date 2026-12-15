@@ -2,6 +2,7 @@ services:
   - type: web
     name: trademind-ai-backend
     runtime: python
+    plan: free
     rootDir: .
     buildCommand: pip install -r backend/requirements.txt
     startCommand: cd backend && PYTHONPATH=.:.. alembic upgrade head && PYTHONPATH=.:.. uvicorn app.main:app --host 0.0.0.0 --port $PORT
