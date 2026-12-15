@@ -7,14 +7,49 @@ from typing import Any, Dict, Optional
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.calibration import CalibratedClassifierCV, calibration_curve
+from sklearn.calibration import calibration_curve
 from sklearn.ensemble import GradientBoostingClassifier, HistGradientBoostingClassifier, RandomForestClassifier
+from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, brier_score_loss, log_loss, precision_score, recall_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from ml.features.pipeline import FEATURE_COLUMNS, build_features, create_horizon_labels
+
+
+class CalibratedWrapper:
+    """Framework-agnostic probability calibrator (Platt sigmoid or isotonic) compatible with XGBoost/LightGBM/sklearn."""
+
+    def __init__(self, base_model: Any, method: str = "sigmoid") -> None:
+        self.base_model = base_model
+        self.method = method
+        self.calibrator: Any = None
+
+    def fit_calibrator(self, X_cal: pd.DataFrame, y_cal: pd.Series) -> "CalibratedWrapper":
+        raw_probs = np.clip(self.base_model.predict_proba(X_cal)[:, 1], 1e-6, 1 - 1e-6)
+        if self.method == "isotonic":
+            iso = IsotonicRegression(out_of_bounds="clip")
+            iso.fit(raw_probs, y_cal.values)
+            self.calibrator = iso
+        else:
+            logits = np.log(raw_probs / (1.0 - raw_probs)).reshape(-1, 1)
+            lr = LogisticRegression(C=1.0, max_iter=500)
+            lr.fit(logits, y_cal.values)
+            self.calibrator = lr
+        return self
+
+    def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
+        raw = self.base_model.predict_proba(X)
+        if self.calibrator is None:
+            return raw
+        p1 = np.clip(raw[:, 1], 1e-6, 1 - 1e-6)
+        if self.method == "isotonic":
+            cal_p1 = np.clip(self.calibrator.predict(p1), 1e-6, 1 - 1e-6)
+        else:
+            logits = np.log(p1 / (1.0 - p1)).reshape(-1, 1)
+            cal_p1 = np.clip(self.calibrator.predict_proba(logits)[:, 1], 1e-6, 1 - 1e-6)
+        return np.column_stack([1.0 - cal_p1, cal_p1])
 
 
 def _build_estimator(algorithm: str):
@@ -72,7 +107,6 @@ def train_and_evaluate_model(
     features = build_features(df, category=category)
     labels, valid_mask = create_horizon_labels(df, horizon_steps=horizon_minutes, spread=spread)
 
-    # Warmup drop (first 30 bars) + drop trailing rows without expiry label
     warmup = 30
     idx_valid = valid_mask.iloc[warmup:]
     X = features.iloc[warmup:][idx_valid].reset_index(drop=True)
@@ -81,7 +115,6 @@ def train_and_evaluate_model(
     if len(X) < 80 or y.nunique() < 2:
         raise ValueError("Insufficient non-tie samples or single-class target for training")
 
-    # Chronological split: 65% train, embargo, 15% calibration, embargo, 20% out-of-sample test
     embargo = max(horizon_minutes, 2)
     n = len(X)
     train_end = int(n * 0.65)
@@ -99,11 +132,8 @@ def train_and_evaluate_model(
     base_model = _build_estimator(algorithm)
     base_model.fit(X_train, y_train)
 
-    # Probability calibration on chronological calibration slice (fallback if single class in cal)
     if y_cal.nunique() == 2 and len(X_cal) >= 20:
-        calibrated = CalibratedClassifierCV(base_model, method=calibration_method, cv="prefit")
-        calibrated.fit(X_cal, y_cal)
-        model_to_save = calibrated
+        model_to_save: Any = CalibratedWrapper(base_model, method=calibration_method).fit_calibrator(X_cal, y_cal)
     else:
         model_to_save = base_model
 
