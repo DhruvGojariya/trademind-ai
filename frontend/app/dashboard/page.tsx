@@ -35,7 +35,14 @@ export default function DashboardPage() {
   });
 
   useEffect(() => {
-    const wsUrl = (process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8000") + "/ws/market";
+    const wsBase =
+      process.env.NEXT_PUBLIC_WS_URL ||
+      (typeof window !== "undefined" &&
+      window.location.hostname !== "localhost" &&
+      window.location.hostname !== "127.0.0.1"
+        ? "wss://trademind-ai-backend-6o5n.onrender.com"
+        : "ws://localhost:8000");
+    const wsUrl = wsBase + "/ws/market";
     let ws: WebSocket | null = null;
     try {
       ws = new WebSocket(wsUrl);
