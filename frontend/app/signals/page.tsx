@@ -8,7 +8,6 @@ import {
   ArrowUpRight,
   Bell,
   BrainCircuit,
-  Radio,
   Search,
   ShieldAlert,
 } from "lucide-react";
@@ -24,11 +23,6 @@ export default function SignalsPage() {
   const [horizon, setHorizon] = useState<1 | 2 | 5>(1);
   const [algorithm, setAlgorithm] = useState("xgboost");
   const [latestPredictions, setLatestPredictions] = useState<Record<number, Prediction>>({});
-
-  // Auto-Watch & Phone Notification state
-  const [autoWatch, setAutoWatch] = useState(false);
-  const [watchAssetId, setWatchAssetId] = useState<number>(1);
-  const [intervalSec, setIntervalSec] = useState<number>(30);
   const [ntfyTopic, setNtfyTopic] = useState<string>("");
   const lastNotifiedKey = useRef<string>("");
 
@@ -53,12 +47,10 @@ export default function SignalsPage() {
     const title = `TradeMind AI: ${pred.symbol} ${pred.direction} (${pred.horizon_minutes}m)`;
     const body = `Confidence: ${(pred.calibrated_confidence * 100).toFixed(1)}% | Ref: ${pred.reference_price}`;
 
-    // 1. Browser Notification
     if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
       new Notification(title, { body });
     }
 
-    // 2. Phone Push Notification via ntfy.sh (free iOS/Android app)
     const topic = ntfyTopic.trim();
     if (topic) {
       try {
@@ -91,26 +83,6 @@ export default function SignalsPage() {
     onError: (err: any) => addToast(err.message || "Prediction failed", "error"),
   });
 
-  // Auto-Watch Interval Loop
-  useEffect(() => {
-    if (!autoWatch || !watchAssetId) return;
-    generateMutation.mutate({ assetId: watchAssetId, h: horizon, algo: algorithm });
-    const timer = setInterval(() => {
-      generateMutation.mutate({ assetId: watchAssetId, h: horizon, algo: algorithm });
-    }, intervalSec * 1000);
-    return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoWatch, watchAssetId, horizon, algorithm, intervalSec]);
-
-  function handleToggleAutoWatch() {
-    if (!autoWatch && typeof window !== "undefined" && "Notification" in window) {
-      if (Notification.permission === "default") {
-        Notification.requestPermission();
-      }
-    }
-    setAutoWatch((v) => !v);
-  }
-
   function handleTopicChange(val: string) {
     setNtfyTopic(val);
     if (typeof window !== "undefined" && typeof window.localStorage !== "undefined") {
@@ -135,7 +107,7 @@ export default function SignalsPage() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight">AI Probabilistic Signals</h1>
             <p className="text-sm text-tm-muted">
-              Select an asset and expiry horizon (1m, 2m, 5m) for calibrated directional probabilities.
+              Click Analyze on any asset to compute calibrated 1m, 2m, or 5m directional probabilities on demand.
             </p>
           </div>
 
@@ -166,64 +138,7 @@ export default function SignalsPage() {
           </div>
         </div>
 
-        {/* Auto-Watch & Phone Alert Bar */}
-        <div className="rounded-xl border border-tm-border bg-tm-card p-4">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-2.5">
-              <Radio className={`h-4 w-4 ${autoWatch ? "text-tm-bull animate-pulse" : "text-tm-muted"}`} />
-              <div>
-                <p className="text-xs font-semibold">Auto-Watch &amp; Phone Push Alerts</p>
-                <p className="text-[11px] text-tm-muted">
-                  Automatically scans selected asset and alerts your phone only when UP or DOWN triggers.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={watchAssetId}
-                onChange={(e) => setWatchAssetId(Number(e.target.value))}
-                className="rounded-lg border border-tm-border bg-tm-bg px-2.5 py-1.5 text-xs text-tm-text"
-              >
-                {assets.filter((a) => a.forecasting_enabled).map((a) => (
-                  <option key={a.id} value={a.id}>{a.symbol}</option>
-                ))}
-              </select>
-
-              <select
-                value={intervalSec}
-                onChange={(e) => setIntervalSec(Number(e.target.value))}
-                className="rounded-lg border border-tm-border bg-tm-bg px-2.5 py-1.5 text-xs text-tm-text"
-              >
-                <option value={15}>Every 15s</option>
-                <option value={30}>Every 30s (Recommended)</option>
-                <option value={60}>Every 60s</option>
-              </select>
-
-              <div className="relative">
-                <Bell className="absolute left-2.5 top-2 h-3.5 w-3.5 text-tm-muted" />
-                <input
-                  type="text"
-                  placeholder="ntfy.sh topic (e.g. trademind-dhruv)"
-                  value={ntfyTopic}
-                  onChange={(e) => handleTopicChange(e.target.value)}
-                  className="rounded-lg border border-tm-border bg-tm-bg pl-8 pr-3 py-1.5 text-xs text-tm-text w-56 focus:border-tm-primary focus:outline-none"
-                />
-              </div>
-
-              <button
-                onClick={handleToggleAutoWatch}
-                className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white transition-colors ${
-                  autoWatch ? "bg-tm-bear hover:bg-tm-bear/90" : "bg-tm-bull hover:bg-tm-bull/90"
-                }`}
-              >
-                {autoWatch ? "Stop Auto-Watch" : "Start Auto-Watch"}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Search & Category */}
+        {/* Search, Category & Optional Phone Alert */}
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative flex-1 min-w-[220px]">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-tm-muted" />
@@ -233,6 +148,16 @@ export default function SignalsPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full rounded-lg border border-tm-border bg-tm-card pl-9 pr-3 py-2 text-sm text-tm-text focus:border-tm-primary focus:outline-none"
+            />
+          </div>
+          <div className="relative">
+            <Bell className="absolute left-3 top-2.5 h-4 w-4 text-tm-muted" />
+            <input
+              type="text"
+              placeholder="Optional ntfy.sh phone topic"
+              value={ntfyTopic}
+              onChange={(e) => handleTopicChange(e.target.value)}
+              className="rounded-lg border border-tm-border bg-tm-card pl-9 pr-3 py-2 text-sm text-tm-text w-56 focus:border-tm-primary focus:outline-none"
             />
           </div>
           <div className="flex flex-wrap gap-2">

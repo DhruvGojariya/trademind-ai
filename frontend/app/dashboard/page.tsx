@@ -17,52 +17,21 @@ export default function DashboardPage() {
     queryFn: () => apiFetch("/api/assets"),
   });
 
-  const { data: liveTicks = [] } = useQuery<LiveTick[]>({
+  const { data: liveTicks = [], refetch: refetchLive } = useQuery<LiveTick[]>({
     queryKey: ["live-market"],
     queryFn: () => apiFetch("/api/market/live"),
-    refetchInterval: 5000,
+    enabled: false,
   });
 
   const { data: history = [] } = useQuery<Prediction[]>({
     queryKey: ["recent-predictions"],
     queryFn: () => apiFetch("/api/predictions/history?limit=6"),
-    refetchInterval: 10000,
   });
 
   const { data: marketStatus } = useQuery<{ providers: Array<{ name: string; health_status: string; is_mock: boolean }> }>({
     queryKey: ["market-status"],
     queryFn: () => apiFetch("/api/market/status"),
   });
-
-  useEffect(() => {
-    const wsBase =
-      process.env.NEXT_PUBLIC_WS_URL ||
-      (typeof window !== "undefined" &&
-      window.location.hostname !== "localhost" &&
-      window.location.hostname !== "127.0.0.1"
-        ? "wss://trademind-ai-backend-6o5n.onrender.com"
-        : "ws://localhost:8000");
-    const wsUrl = wsBase + "/ws/market";
-    let ws: WebSocket | null = null;
-    try {
-      ws = new WebSocket(wsUrl);
-      ws.onmessage = (event) => {
-        const msg = JSON.parse(event.data);
-        if (msg.type === "market_ticks" && Array.isArray(msg.ticks)) {
-          const map: Record<string, LiveTick> = {};
-          msg.ticks.forEach((t: LiveTick) => {
-            map[t.symbol] = t;
-          });
-          setWsTicks(map);
-        }
-      };
-    } catch {
-      // fallback to polling
-    }
-    return () => {
-      ws?.close();
-    };
-  }, []);
 
   const tickMap: Record<string, LiveTick> = { ...wsTicks };
   liveTicks.forEach((t) => {
@@ -156,7 +125,15 @@ export default function DashboardPage() {
 
         {/* Live Market Grid */}
         <div>
-          <h2 className="text-lg font-semibold mb-3">Live Market Overview</h2>
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-lg font-semibold">Live Market Overview</h2>
+            <button
+              onClick={() => refetchLive()}
+              className="rounded-lg border border-tm-border bg-tm-card px-3 py-1.5 text-xs font-medium text-tm-text hover:border-tm-primary"
+            >
+              Fetch Live Prices
+            </button>
+          </div>
           {loadingAssets ? (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {[1, 2, 3, 4].map((i) => (
