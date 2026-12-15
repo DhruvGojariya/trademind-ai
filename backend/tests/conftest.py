@@ -15,6 +15,7 @@ sys.path.insert(0, str(PROJECT_DIR))
 os.environ["DATABASE_URL"] = f"sqlite:///{BACKEND_DIR / 'test_trademind.db'}"
 os.environ["USE_IN_MEMORY_CACHE"] = "true"
 os.environ["ENABLE_MOCK_PROVIDER"] = "true"
+os.environ["TWELVE_DATA_API_KEY"] = ""
 
 from app.core.database import Base, SessionLocal, engine
 from app.main import app

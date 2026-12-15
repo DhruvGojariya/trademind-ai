@@ -73,6 +73,24 @@ class TwelveDataProvider(MarketDataProvider):
             return []
         interval_map = {"1m": "1min", "2m": "1min", "5m": "5min", "15m": "15min", "1h": "1h"}
         interval = interval_map.get(timeframe, "1min")
+        cache_key = f"td_candles:{symbol}:{interval}:{limit}"
+        cached = cache.get(cache_key)
+        if cached:
+            return [
+                NormalizedCandle(
+                    symbol=c["symbol"],
+                    timeframe=c["timeframe"],
+                    timestamp=datetime.fromisoformat(c["timestamp"]),
+                    open=c["open"],
+                    high=c["high"],
+                    low=c["low"],
+                    close=c["close"],
+                    volume=c["volume"],
+                    source=self.name,
+                    is_mock=False,
+                )
+                for c in cached
+            ]
         try:
             resp = httpx.get(
                 f"{self.base_url}/time_series",
@@ -103,6 +121,24 @@ class TwelveDataProvider(MarketDataProvider):
                         source=self.name,
                         is_mock=False,
                     )
+                )
+            if candles:
+                cache.set(
+                    cache_key,
+                    [
+                        {
+                            "symbol": c.symbol,
+                            "timeframe": c.timeframe,
+                            "timestamp": c.timestamp.isoformat(),
+                            "open": c.open,
+                            "high": c.high,
+                            "low": c.low,
+                            "close": c.close,
+                            "volume": c.volume,
+                        }
+                        for c in candles
+                    ],
+                    ttl_seconds=45,
                 )
             return candles
         except Exception:

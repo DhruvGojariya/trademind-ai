@@ -1,8 +1,17 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, BrainCircuit, Search, ShieldAlert } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowDownRight,
+  ArrowUpRight,
+  Bell,
+  BrainCircuit,
+  Radio,
+  Search,
+  ShieldAlert,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { apiFetch } from "@/services/api";
 import { useAppStore } from "@/store/useAppStore";
@@ -16,10 +25,57 @@ export default function SignalsPage() {
   const [algorithm, setAlgorithm] = useState("xgboost");
   const [latestPredictions, setLatestPredictions] = useState<Record<number, Prediction>>({});
 
+  // Auto-Watch & Phone Notification state
+  const [autoWatch, setAutoWatch] = useState(false);
+  const [watchAssetId, setWatchAssetId] = useState<number>(1);
+  const [intervalSec, setIntervalSec] = useState<number>(30);
+  const [ntfyTopic, setNtfyTopic] = useState<string>("");
+  const lastNotifiedKey = useRef<string>("");
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && typeof window.localStorage !== "undefined") {
+      const saved = window.localStorage.getItem("tm_ntfy_topic");
+      if (saved) setNtfyTopic(saved);
+    }
+  }, []);
+
   const { data: assets = [] } = useQuery<Asset[]>({
     queryKey: ["assets"],
     queryFn: () => apiFetch("/api/assets"),
   });
+
+  async function notifyPhoneAndBrowser(pred: Prediction) {
+    if (pred.direction !== "UP" && pred.direction !== "DOWN") return;
+    const key = `${pred.symbol}-${pred.horizon_minutes}-${pred.direction}-${pred.prediction_timestamp.slice(0, 16)}`;
+    if (lastNotifiedKey.current === key) return;
+    lastNotifiedKey.current = key;
+
+    const title = `TradeMind AI: ${pred.symbol} ${pred.direction} (${pred.horizon_minutes}m)`;
+    const body = `Confidence: ${(pred.calibrated_confidence * 100).toFixed(1)}% | Ref: ${pred.reference_price}`;
+
+    // 1. Browser Notification
+    if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+      new Notification(title, { body });
+    }
+
+    // 2. Phone Push Notification via ntfy.sh (free iOS/Android app)
+    const topic = ntfyTopic.trim();
+    if (topic) {
+      try {
+        await fetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
+          method: "POST",
+          headers: {
+            Title: title,
+            Priority: "high",
+            Tags: pred.direction === "UP" ? "chart_with_upwards_trend" : "chart_with_downwards_trend",
+          },
+          body,
+        });
+      } catch {
+        // ignore network error on push
+      }
+    }
+  }
 
   const generateMutation = useMutation({
     mutationFn: ({ assetId, h, algo }: { assetId: number; h: number; algo: string }) =>
@@ -30,9 +86,37 @@ export default function SignalsPage() {
     onSuccess: (pred) => {
       setLatestPredictions((prev) => ({ ...prev, [pred.asset_id]: pred }));
       addToast(`${pred.symbol} (${pred.horizon_minutes}m): ${pred.direction}`, "success");
+      notifyPhoneAndBrowser(pred);
     },
     onError: (err: any) => addToast(err.message || "Prediction failed", "error"),
   });
+
+  // Auto-Watch Interval Loop
+  useEffect(() => {
+    if (!autoWatch || !watchAssetId) return;
+    generateMutation.mutate({ assetId: watchAssetId, h: horizon, algo: algorithm });
+    const timer = setInterval(() => {
+      generateMutation.mutate({ assetId: watchAssetId, h: horizon, algo: algorithm });
+    }, intervalSec * 1000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoWatch, watchAssetId, horizon, algorithm, intervalSec]);
+
+  function handleToggleAutoWatch() {
+    if (!autoWatch && typeof window !== "undefined" && "Notification" in window) {
+      if (Notification.permission === "default") {
+        Notification.requestPermission();
+      }
+    }
+    setAutoWatch((v) => !v);
+  }
+
+  function handleTopicChange(val: string) {
+    setNtfyTopic(val);
+    if (typeof window !== "undefined" && typeof window.localStorage !== "undefined") {
+      window.localStorage.setItem("tm_ntfy_topic", val);
+    }
+  }
 
   const filtered = assets.filter((a) => {
     const matchCat = category === "all" || a.category_name === category;
@@ -79,6 +163,63 @@ export default function SignalsPage() {
               <option value="random_forest">Random Forest</option>
               <option value="logistic_regression">Logistic Regression</option>
             </select>
+          </div>
+        </div>
+
+        {/* Auto-Watch & Phone Alert Bar */}
+        <div className="rounded-xl border border-tm-border bg-tm-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5">
+              <Radio className={`h-4 w-4 ${autoWatch ? "text-tm-bull animate-pulse" : "text-tm-muted"}`} />
+              <div>
+                <p className="text-xs font-semibold">Auto-Watch &amp; Phone Push Alerts</p>
+                <p className="text-[11px] text-tm-muted">
+                  Automatically scans selected asset and alerts your phone only when UP or DOWN triggers.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={watchAssetId}
+                onChange={(e) => setWatchAssetId(Number(e.target.value))}
+                className="rounded-lg border border-tm-border bg-tm-bg px-2.5 py-1.5 text-xs text-tm-text"
+              >
+                {assets.filter((a) => a.forecasting_enabled).map((a) => (
+                  <option key={a.id} value={a.id}>{a.symbol}</option>
+                ))}
+              </select>
+
+              <select
+                value={intervalSec}
+                onChange={(e) => setIntervalSec(Number(e.target.value))}
+                className="rounded-lg border border-tm-border bg-tm-bg px-2.5 py-1.5 text-xs text-tm-text"
+              >
+                <option value={15}>Every 15s</option>
+                <option value={30}>Every 30s (Recommended)</option>
+                <option value={60}>Every 60s</option>
+              </select>
+
+              <div className="relative">
+                <Bell className="absolute left-2.5 top-2 h-3.5 w-3.5 text-tm-muted" />
+                <input
+                  type="text"
+                  placeholder="ntfy.sh topic (e.g. trademind-dhruv)"
+                  value={ntfyTopic}
+                  onChange={(e) => handleTopicChange(e.target.value)}
+                  className="rounded-lg border border-tm-border bg-tm-bg pl-8 pr-3 py-1.5 text-xs text-tm-text w-56 focus:border-tm-primary focus:outline-none"
+                />
+              </div>
+
+              <button
+                onClick={handleToggleAutoWatch}
+                className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white transition-colors ${
+                  autoWatch ? "bg-tm-bear hover:bg-tm-bear/90" : "bg-tm-bull hover:bg-tm-bull/90"
+                }`}
+              >
+                {autoWatch ? "Stop Auto-Watch" : "Start Auto-Watch"}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -158,7 +299,6 @@ export default function SignalsPage() {
                         </span>
                       </div>
 
-                      {/* Probability Bars */}
                       <div className="space-y-1.5 text-xs">
                         <div className="flex justify-between">
                           <span className="text-tm-bull">UP Probability</span>
