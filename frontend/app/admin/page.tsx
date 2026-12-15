@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "@/components/AppShell";
 import { apiFetch } from "@/services/api";
 import { useAppStore } from "@/store/useAppStore";
-import type { UserProfile } from "@/types";
+import type { Asset, UserProfile } from "@/types";
 
 export default function AdminPage() {
   const { token, user, addToast } = useAppStore();
@@ -36,6 +36,25 @@ export default function AdminPage() {
     queryKey: ["admin-system"],
     queryFn: () => apiFetch("/api/admin/system", {}, token),
     enabled: !!token && isAdmin,
+  });
+
+  const { data: assets = [] } = useQuery<Asset[]>({
+    queryKey: ["admin-assets"],
+    queryFn: () => apiFetch("/api/assets?active_only=false"),
+    enabled: !!token && isAdmin,
+  });
+
+  const toggleAssetMutation = useMutation({
+    mutationFn: ({ assetId, enabled }: { assetId: number; enabled: boolean }) =>
+      apiFetch(`/api/admin/assets/${assetId}/toggle?forecasting_enabled=${enabled}`, {
+        method: "PATCH",
+      }, token),
+    onSuccess: () => {
+      addToast("Asset status updated", "success");
+      queryClient.invalidateQueries({ queryKey: ["admin-assets"] });
+      queryClient.invalidateQueries({ queryKey: ["assets"] });
+    },
+    onError: (err: any) => addToast(err.message || "Update failed", "error"),
   });
 
   const trainMutation = useMutation({
@@ -134,6 +153,36 @@ export default function AdminPage() {
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+
+        {/* Asset Management */}
+        <div className="rounded-xl border border-tm-border bg-tm-card p-5">
+          <h2 className="font-semibold mb-3">Asset &amp; Pair Controls (Enable / Disable Forecasting)</h2>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+            {assets.map((a) => (
+              <div key={a.id} className="flex items-center justify-between rounded-lg border border-tm-border bg-tm-bg/60 p-3">
+                <div>
+                  <p className="font-bold">{a.symbol}</p>
+                  <p className="text-tm-muted">{a.category_name}</p>
+                </div>
+                <button
+                  onClick={() =>
+                    toggleAssetMutation.mutate({ assetId: a.id, enabled: !a.forecasting_enabled })
+                  }
+                  disabled={a.is_otc || toggleAssetMutation.isPending}
+                  className={`rounded px-3 py-1 font-semibold text-white ${
+                    a.is_otc
+                      ? "bg-tm-muted/30 cursor-not-allowed"
+                      : a.forecasting_enabled
+                      ? "bg-tm-bull hover:bg-tm-bull/80"
+                      : "bg-tm-bear hover:bg-tm-bear/80"
+                  }`}
+                >
+                  {a.is_otc ? "OTC Locked" : a.forecasting_enabled ? "Active (Disable)" : "Disabled (Enable)"}
+                </button>
+              </div>
+            ))}
           </div>
         </div>
 
