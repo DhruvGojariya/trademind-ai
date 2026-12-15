@@ -141,7 +141,9 @@ def generate_asset_prediction(
     is_fresh, freshness_msg = market_pipeline.validate_freshness(candles)
     ind_df = compute_all_indicators(df)
     last_row = ind_df.iloc[-1]
-    ref_price = float(last_row["close"])
+    provider_obj = market_pipeline.select_provider(asset.symbol, is_otc=asset.is_otc)
+    live_ticks = provider_obj.get_live_ticks([asset.symbol]) if provider_obj else []
+    ref_price = float(live_ticks[0].price) if live_ticks else float(last_row["close"])
     atr_pct = float(last_row["atr_14"]) / max(ref_price, 1e-9)
 
     pa = analyze_price_action(df)
@@ -252,14 +254,27 @@ def evaluate_pending_predictions(db: Session) -> int:
     )
     updated = 0
     for pred in pending:
-        candles, _, _ = get_asset_candles(pred.asset, timeframe="1m", limit=5)
-        if not candles:
+        provider_obj = market_pipeline.select_provider(pred.asset.symbol, is_otc=pred.asset.is_otc)
+        if not provider_obj:
             continue
-        actual_price = candles[-1].close
-        diff = actual_price - pred.reference_price
-        tie_band = max(pred.asset.typical_spread * 0.25, 1e-8)
+        candles = provider_obj.get_historical_candles(pred.asset.symbol, timeframe="1m", limit=30)
+        # Find candle closest to expiry_timestamp; if expiry is very recent, prefer live tick
+        actual_price = None
+        exp_utc = pred.expiry_timestamp.replace(tzinfo=timezone.utc) if pred.expiry_timestamp.tzinfo is None else pred.expiry_timestamp.astimezone(timezone.utc)
+        if abs((now - exp_utc).total_seconds()) <= 90:
+            ticks = provider_obj.get_live_ticks([pred.asset.symbol])
+            if ticks:
+                actual_price = float(ticks[0].price)
+        if actual_price is None and candles:
+            matching = [c for c in candles if c.timestamp >= exp_utc]
+            actual_price = float(matching[0].close) if matching else float(candles[-1].close)
+        if actual_price is None:
+            continue
 
-        if abs(diff) <= tie_band:
+        diff = actual_price - pred.reference_price
+        prec_eps = 10 ** (-(pred.asset.quote_precision + 1))
+
+        if abs(diff) <= prec_eps:
             actual_dir = "TIE"
             outcome = "TIE"
         elif diff > 0:
