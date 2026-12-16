@@ -43,10 +43,24 @@ export function CandlestickChart({
       },
       width: containerRef.current.clientWidth,
       height,
+      localization: {
+        timeFormatter: (time: number) =>
+          new Date(time * 1000).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          }),
+      },
       timeScale: {
         timeVisible: true,
         secondsVisible: false,
         borderColor: "#263247",
+        tickMarkFormatter: (time: number) =>
+          new Date(time * 1000).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          }),
       },
       rightPriceScale: {
         borderColor: "#263247",
