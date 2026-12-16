@@ -99,6 +99,16 @@ def get_asset_candles(
     return candles, df, provider.name
 
 
+def _aligned_candle_expiry(now: datetime, horizon_minutes: int) -> datetime:
+    """Align forecast expiry to the real candlestick close boundary (e.g. :00 seconds)."""
+    floored_min = (now.minute // horizon_minutes) * horizon_minutes
+    candle_open = now.replace(minute=floored_min, second=0, microsecond=0)
+    expiry = candle_open + timedelta(minutes=horizon_minutes)
+    if (expiry - now).total_seconds() < 15:
+        expiry += timedelta(minutes=horizon_minutes)
+    return expiry
+
+
 def generate_asset_prediction(
     db: Session,
     asset: Asset,
@@ -111,7 +121,7 @@ def generate_asset_prediction(
     candles, df, provider_name = get_asset_candles(asset, timeframe="1m", limit=350)
     category_name = asset.category.name if asset.category else "Forex"
     now = datetime.now(timezone.utc)
-    expiry_ts = now + timedelta(minutes=horizon_minutes)
+    expiry_ts = _aligned_candle_expiry(now, horizon_minutes)
 
     if df.empty or provider_name is None:
         pred = ModelPrediction(
