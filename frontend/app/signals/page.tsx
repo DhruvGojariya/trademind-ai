@@ -24,7 +24,13 @@ export default function SignalsPage() {
   const [algorithm, setAlgorithm] = useState("xgboost");
   const [latestPredictions, setLatestPredictions] = useState<Record<number, Prediction>>({});
   const [ntfyTopic, setNtfyTopic] = useState<string>("");
+  const [nowMs, setNowMs] = useState<number>(Date.now());
   const lastNotifiedKey = useRef<string>("");
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (typeof window !== "undefined" && typeof window.localStorage !== "undefined") {
@@ -88,6 +94,23 @@ export default function SignalsPage() {
     if (typeof window !== "undefined" && typeof window.localStorage !== "undefined") {
       window.localStorage.setItem("tm_ntfy_topic", val);
     }
+  }
+
+  function formatClock(iso: string) {
+    return new Date(iso).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    });
+  }
+
+  function getRemainingLabel(expiryIso: string) {
+    const diffSec = Math.floor((new Date(expiryIso).getTime() - nowMs) / 1000);
+    if (diffSec <= 0) return "Expired";
+    const mins = Math.floor(diffSec / 60);
+    const secs = diffSec % 60;
+    return mins > 0 ? `${mins}m ${secs}s left` : `${secs}s left`;
   }
 
   const filtered = assets.filter((a) => {
@@ -239,6 +262,18 @@ export default function SignalsPage() {
                         <div className="h-1.5 w-full rounded-full bg-tm-bg overflow-hidden">
                           <div className="h-full bg-tm-bear" style={{ width: `${pred.prob_down * 100}%` }} />
                         </div>
+                      </div>
+
+                      <div className="flex items-center justify-between rounded-lg border border-tm-primary/30 bg-tm-primary/10 px-3 py-2 text-xs">
+                        <div>
+                          <span className="block text-[10px] text-tm-muted">Trade Window</span>
+                          <span className="font-mono font-semibold text-tm-text">
+                            {formatClock(pred.prediction_timestamp)} → {formatClock(pred.expiry_timestamp)}
+                          </span>
+                        </div>
+                        <span className="rounded bg-tm-bg/80 px-2 py-0.5 font-mono text-[11px] font-semibold text-tm-primary">
+                          {getRemainingLabel(pred.expiry_timestamp)}
+                        </span>
                       </div>
 
                       <div className="grid grid-cols-2 gap-2 text-[11px] text-tm-muted pt-2 border-t border-tm-border/60">
