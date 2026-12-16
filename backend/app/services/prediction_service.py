@@ -273,7 +273,11 @@ def evaluate_pending_predictions(db: Session) -> int:
             if ticks:
                 actual_price = float(ticks[0].price)
         if actual_price is None and candles:
-            matching = [c for c in candles if c.timestamp >= exp_utc]
+            # Candle that closes AT exp_utc has open timestamp (exp_utc - 1m)
+            target_open = exp_utc - timedelta(minutes=1)
+            matching = [c for c in candles if c.timestamp == target_open]
+            if not matching:
+                matching = [c for c in candles if c.timestamp >= exp_utc]
             actual_price = float(matching[0].close) if matching else float(candles[-1].close)
         if actual_price is None:
             continue

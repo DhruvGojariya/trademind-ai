@@ -75,6 +75,7 @@ export default function HistoryPage() {
                 <th className="p-3">Asset</th>
                 <th className="p-3">Category</th>
                 <th className="p-3">Horizon</th>
+                <th className="p-3">Window</th>
                 <th className="p-3">Direction</th>
                 <th className="p-3">UP Prob</th>
                 <th className="p-3">DOWN Prob</th>
@@ -100,6 +101,11 @@ export default function HistoryPage() {
                     <td className="p-3 font-semibold">{p.symbol}</td>
                     <td className="p-3 text-tm-muted">{p.category}</td>
                     <td className="p-3">{p.horizon_minutes}m</td>
+                    <td className="p-3 font-mono text-tm-muted">
+                      {new Date(new Date(p.expiry_timestamp).getTime() - p.horizon_minutes * 60_000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}
+                      {" → "}
+                      {new Date(p.expiry_timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}
+                    </td>
                     <td className="p-3 font-semibold">{p.direction}</td>
                     <td className="p-3 font-mono">{(p.prob_up * 100).toFixed(1)}%</td>
                     <td className="p-3 font-mono">{(p.prob_down * 100).toFixed(1)}%</td>
