@@ -100,13 +100,10 @@ def get_asset_candles(
 
 
 def _aligned_candle_expiry(now: datetime, horizon_minutes: int) -> datetime:
-    """Align forecast expiry to the real candlestick close boundary (e.g. :00 seconds)."""
+    """Align forecast expiry to the current candlestick close boundary (e.g. :00 seconds)."""
     floored_min = (now.minute // horizon_minutes) * horizon_minutes
     candle_open = now.replace(minute=floored_min, second=0, microsecond=0)
-    expiry = candle_open + timedelta(minutes=horizon_minutes)
-    if (expiry - now).total_seconds() < 15:
-        expiry += timedelta(minutes=horizon_minutes)
-    return expiry
+    return candle_open + timedelta(minutes=horizon_minutes)
 
 
 def generate_asset_prediction(

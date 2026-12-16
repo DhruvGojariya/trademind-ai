@@ -96,6 +96,17 @@ export default function SignalsPage() {
     }
   }
 
+  function formatCandleStart(expiryIso: string, horizonMinutes: number) {
+    const exp = new Date(expiryIso);
+    const start = new Date(exp.getTime() - horizonMinutes * 60_000);
+    return start.toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    });
+  }
+
   function formatClock(iso: string) {
     return new Date(iso).toLocaleTimeString([], {
       hour: "2-digit",
@@ -268,7 +279,7 @@ export default function SignalsPage() {
                         <div>
                           <span className="block text-[10px] text-tm-muted">Trade Window</span>
                           <span className="font-mono font-semibold text-tm-text">
-                            {formatClock(pred.prediction_timestamp)} → {formatClock(pred.expiry_timestamp)}
+                            {formatCandleStart(pred.expiry_timestamp, pred.horizon_minutes)} → {formatClock(pred.expiry_timestamp)}
                           </span>
                         </div>
                         <span className="rounded bg-tm-bg/80 px-2 py-0.5 font-mono text-[11px] font-semibold text-tm-primary">
